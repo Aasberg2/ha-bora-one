@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.bora_one.ble import oven, wire
 from custom_components.bora_one.config_flow import async_pair_and_probe, is_bora, is_oven
 from custom_components.bora_one.const import CONF_MODE, DOMAIN, MODE_BLUETOOTH
+from custom_components.bora_one.coordinator import STREAM_FRESH_SECONDS
 from custom_components.bora_one.mapper import map_oven
 from custom_components.bora_one.models import Cooktop, Oven, OvenOperatingState, OvenProgram
 from custom_components.bora_one.sensor import COOKTOP_SENSORS
@@ -432,6 +433,14 @@ async def test_no_refresh_while_stop_before_end_is_due(
     await coordinator.async_refresh()
     assert status_reads() == before
     assert _state(hass, f"binary_sensor.{P}_bluetooth_connection") == "on"
+
+    # The stream went silent: refresh again, or the oven would seem to cook forever.
+    coordinator._last_push -= STREAM_FRESH_SECONDS + 1
+    peer.status[STATUS] = device_status(state=1)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert status_reads() > before
+    assert _state(hass, f"sensor.{P}_status") == "standby"
 
 
 async def test_programme_result(

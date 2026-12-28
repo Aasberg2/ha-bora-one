@@ -49,8 +49,10 @@ FINISHED_WITHIN_SECONDS = 5
 # While a stop before the end signal is due within this time, the periodic
 # refresh is skipped: it holds the connection for several seconds, and a stop
 # command queued behind it can arrive after the programme has already ended.
-# The status stream keeps the values current meanwhile.
+# The status stream keeps the values current meanwhile, so this only applies
+# while the stream delivered an update within the last STREAM_FRESH_SECONDS.
 END_STOP_REFRESH_PAUSE_SECONDS = 20
+STREAM_FRESH_SECONDS = 5
 
 
 def programme_remaining(oven: Oven) -> int | None:
@@ -144,6 +146,7 @@ class BoraOneCoordinator(DataUpdateCoordinator[Cooktop]):
         self.stop_before_end_signal = False
         """Stop an oven programme just before it ends, so the end signal does not ring."""
         self._end_stop_sent = False
+        self._last_push = float("-inf")
         self._last_remaining: int | None = None
         """Last known seconds to the end of the running oven programme."""
         self._pairing_lost = False
@@ -351,6 +354,7 @@ class BoraOneCoordinator(DataUpdateCoordinator[Cooktop]):
         """A status stream delivered an update."""
         if self._closed or self.device is None or not self.device.connected:
             return
+        self._last_push = time.monotonic()
         new = self._current()
         _LOGGER.debug(
             "BORA update: %s",
@@ -455,10 +459,12 @@ class BoraOneCoordinator(DataUpdateCoordinator[Cooktop]):
         ):
             self._last_remaining = remaining
 
-    @callback
     def _end_stop_due(self) -> bool:
         """True while a stop before the end signal is due shortly."""
         if not self.stop_before_end_signal or self._end_stop_sent or self.data is None:
+            return False
+        if time.monotonic() - self._last_push > STREAM_FRESH_SECONDS:
+            # Without a running stream the values would never change again.
             return False
         oven = self.data.oven
         if oven is None or not oven.is_running:
@@ -466,6 +472,7 @@ class BoraOneCoordinator(DataUpdateCoordinator[Cooktop]):
         remaining = programme_remaining(oven)
         return remaining is not None and remaining <= END_STOP_REFRESH_PAUSE_SECONDS
 
+    @callback
     def _maybe_stop_before_end(self, cooktop: Cooktop) -> None:
         oven = cooktop.oven
         if oven is None or not oven.is_running:
