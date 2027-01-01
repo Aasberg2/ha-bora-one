@@ -90,3 +90,24 @@ picked when its signal is better and then fail outside pairing mode.
 only answers the numeric comparison when Home Assistant pairs through the
 proxy. Accepting the comparison without showing a number is what the
 appliance's pairing mode is for: only pair while you started it yourself.
+
+## Pairing keeps failing: remove an old bond
+
+If Home Assistant only says "BORA did not confirm the pairing" and the
+ESPHome log of the proxy shows `LE encryption failed (status 0x06)`, the proxy
+still holds a bond that the appliance no longer accepts. Remove it on the
+proxy, for example with a button in the proxy's configuration:
+
+```yaml
+button:
+  - platform: template
+    name: Remove BORA bond
+    entity_category: config
+    on_press:
+      - ble_client.remove_bond:
+          id: bora_appliance
+```
+
+Then start the pairing mode on the appliance and, within Home Assistant, pair
+again through the re-authentication prompt of BORA One. Press the button only
+when pairing fails: it always makes a new pairing necessary.

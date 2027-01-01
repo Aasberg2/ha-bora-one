@@ -156,6 +156,45 @@ async def test_configured_while_pairing_form_is_open(hass: HomeAssistant, blueto
     assert not peer.requests
 
 
+async def _ignore(hass: HomeAssistant):
+    """Press Ignore on a discovered appliance."""
+    return await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_IGNORE},
+        data={"unique_id": ADDRESS, "title": "X PURE"},
+    )
+
+
+async def test_ignore_leftover_discovery(hass: HomeAssistant, bluetooth, peer) -> None:
+    """Ignoring a leftover discovery keeps the appliance that is already set up."""
+    info = SimpleNamespace(address=ADDRESS, name="X PURE", service_uuids=[SERVICE_UUID])
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_BLUETOOTH}, data=info
+    )
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data=EXPECTED_DATA)
+    entry.add_to_hass(hass)
+
+    result = await _ignore(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
+async def test_ignore_new_discovery(hass: HomeAssistant, bluetooth, peer) -> None:
+    """An appliance that is not set up can still be ignored."""
+    info = SimpleNamespace(address=ADDRESS, name="X PURE", service_uuids=[SERVICE_UUID])
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_BLUETOOTH}, data=info
+    )
+    result = await _ignore(hass)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert [e.source for e in hass.config_entries.async_entries(DOMAIN)] == [
+        config_entries.SOURCE_IGNORE
+    ]
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+
+
 async def test_demo_flow(hass: HomeAssistant) -> None:
     """Demo mode creates an entry, and only once."""
     for expected in (FlowResultType.CREATE_ENTRY, FlowResultType.ABORT):

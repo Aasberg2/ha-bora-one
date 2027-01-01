@@ -11,7 +11,13 @@ from bleak.exc import BleakError
 import voluptuous as vol
 
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_BLUETOOTH,
+    SOURCE_IGNORE,
+    SOURCE_REAUTH,
+    ConfigFlow,
+    ConfigFlowResult,
+)
 from homeassistant.const import CONF_ADDRESS
 
 from .adapter import create_connection
@@ -130,6 +136,23 @@ class BoraOneConfigFlow(ConfigFlow, domain=DOMAIN):
         self._name = discovery_info.name or "BORA"
         self.context["title_placeholders"] = {"name": self._name}
         return await self.async_step_pair()
+
+    async def async_step_ignore(self, user_input: dict[str, Any]) -> ConfigFlowResult:
+        """Ignore a discovery, but never in place of an appliance that is set up.
+
+        Home Assistant would replace the working entry with the ignored one and
+        remove its entities. Only close the leftover discovery instead.
+        """
+        unique_id = user_input["unique_id"]
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
+        if entry is None or entry.source == SOURCE_IGNORE:
+            return await super().async_step_ignore(user_input)
+        for flow in self._async_in_progress(
+            include_uninitialized=True,
+            match_context={"source": SOURCE_BLUETOOTH, "unique_id": unique_id},
+        ):
+            self.hass.config_entries.flow.async_abort(flow["flow_id"])
+        return self.async_abort(reason="already_configured")
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
